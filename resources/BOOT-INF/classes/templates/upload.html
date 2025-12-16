@@ -1,0 +1,37 @@
+<!DOCTYPE HTML>
+<html>
+<head>
+    <title>mayLab Application</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8" />
+
+    <link href="/css/font-awesome.css" rel="stylesheet">
+    <link href="/css/maylab_style4.css" rel='stylesheet' type='text/css' />
+    <link href="//fonts.googleapis.com/css?family=Montserrat:300,400,500,600,700,800" rel="stylesheet">
+</head>
+<body>
+
+<div class="center-container">
+
+    <h1 th:text="${title}">mayLab Application Form</h1>
+    <div class="login-form">
+        <div class="sub-head-w3-agileits">
+            <h2>Application Form</h2>
+            <p th:text="${description}">Please fill out the form below and upload your files.</p>
+        </div>
+        <form th:action="${action}" method="post" enctype="multipart/form-data">
+            <div class="inputs-w3ls">
+                <p th:text="${message}">Upload your documents:</p>
+                <input type="file" id="file" name="uploadFile" multiple="multiple" />
+                <div id="filedrag">or drag and drop files here</div>
+            </div>
+            <input type="submit" value="Submit">
+        </form>
+    </div>
+    <div class="clear"></div>
+    <div class="footer-agileits">
+        <p>© 2024 mayLab Document Services. All Rights Reserved | Designed by <a href="#">mayLab</a></p>
+    </div>
+</div>
+</body>
+</html>

@@ -1,0 +1,34 @@
+package org.apache.commons.collections.iterators;
+
+import java.util.Enumeration;
+import java.util.Iterator;
+
+/* loaded from: DocToolkit-0.0.1-SNAPSHOT.jar:BOOT-INF/lib/commons-collections-3.2.2.jar:org/apache/commons/collections/iterators/IteratorEnumeration.class */
+public class IteratorEnumeration implements Enumeration {
+    private Iterator iterator;
+
+    public IteratorEnumeration() {
+    }
+
+    public IteratorEnumeration(Iterator iterator) {
+        this.iterator = iterator;
+    }
+
+    @Override // java.util.Enumeration
+    public boolean hasMoreElements() {
+        return this.iterator.hasNext();
+    }
+
+    @Override // java.util.Enumeration
+    public Object nextElement() {
+        return this.iterator.next();
+    }
+
+    public Iterator getIterator() {
+        return this.iterator;
+    }
+
+    public void setIterator(Iterator iterator) {
+        this.iterator = iterator;
+    }
+}

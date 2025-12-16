@@ -1,0 +1,51 @@
+body {
+    margin: 0;
+    padding: 0;
+    background-color: #f4f4f4;
+    font-family: 'Montserrat', sans-serif;
+}
+
+.center-container {
+    width: 100%;
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    text-align: center;
+    padding: 20px;
+    box-shadow: 0 0 20px 0 rgba(0, 0, 0, 0.1);
+    background-color: white;
+    border-radius: 8px;
+}
+
+h1 {
+    color: #333;
+}
+
+.login-form {
+    margin-top: 20px;
+}
+
+.sub-head-w3-agileits h2 {
+    color: #555;
+}
+
+.sub-head-w3-agileits p {
+    color: #666;
+    font-size: 14px;
+}
+
+.footer-agileits {
+    margin-top: 40px;
+    font-size: 12px;
+    color: #777;
+}
+
+.footer-agileits a {
+    text-decoration: none;
+    color: #333;
+}
+
+.footer-agileits a:hover {
+    text-decoration: underline;
+}

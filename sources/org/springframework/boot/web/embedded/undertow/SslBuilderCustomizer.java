@@ -1,0 +1,252 @@
+package org.springframework.boot.web.embedded.undertow;
+
+import ch.qos.logback.core.net.ssl.SSL;
+import io.undertow.Undertow;
+import java.io.InputStream;
+import java.net.InetAddress;
+import java.net.Socket;
+import java.security.KeyManagementException;
+import java.security.KeyStore;
+import java.security.KeyStoreException;
+import java.security.NoSuchAlgorithmException;
+import java.security.Principal;
+import java.security.PrivateKey;
+import java.security.UnrecoverableKeyException;
+import java.security.cert.X509Certificate;
+import javax.net.ssl.KeyManager;
+import javax.net.ssl.KeyManagerFactory;
+import javax.net.ssl.SSLContext;
+import javax.net.ssl.SSLEngine;
+import javax.net.ssl.TrustManager;
+import javax.net.ssl.TrustManagerFactory;
+import javax.net.ssl.X509ExtendedKeyManager;
+import org.apache.pdfbox.contentstream.operator.OperatorName;
+import org.apache.tomcat.jni.Address;
+import org.springframework.boot.web.server.Ssl;
+import org.springframework.boot.web.server.SslConfigurationValidator;
+import org.springframework.boot.web.server.SslStoreProvider;
+import org.springframework.boot.web.server.WebServerException;
+import org.springframework.util.ResourceUtils;
+import org.xnio.Options;
+import org.xnio.Sequence;
+import org.xnio.SslClientAuthMode;
+
+/* loaded from: DocToolkit-0.0.1-SNAPSHOT.jar:BOOT-INF/lib/spring-boot-2.6.13.jar:org/springframework/boot/web/embedded/undertow/SslBuilderCustomizer.class */
+class SslBuilderCustomizer implements UndertowBuilderCustomizer {
+    private final int port;
+    private final InetAddress address;
+    private final Ssl ssl;
+    private final SslStoreProvider sslStoreProvider;
+
+    SslBuilderCustomizer(int port, InetAddress address, Ssl ssl, SslStoreProvider sslStoreProvider) {
+        this.port = port;
+        this.address = address;
+        this.ssl = ssl;
+        this.sslStoreProvider = sslStoreProvider;
+    }
+
+    @Override // org.springframework.boot.web.embedded.undertow.UndertowBuilderCustomizer
+    public void customize(Undertow.Builder builder) throws NoSuchAlgorithmException, KeyManagementException {
+        try {
+            SSLContext sslContext = SSLContext.getInstance(this.ssl.getProtocol());
+            sslContext.init(getKeyManagers(this.ssl, this.sslStoreProvider), getTrustManagers(this.ssl, this.sslStoreProvider), null);
+            builder.addHttpsListener(this.port, getListenAddress(), sslContext);
+            builder.setSocketOption(Options.SSL_CLIENT_AUTH_MODE, getSslClientAuthMode(this.ssl));
+            if (this.ssl.getEnabledProtocols() != null) {
+                builder.setSocketOption(Options.SSL_ENABLED_PROTOCOLS, Sequence.of(this.ssl.getEnabledProtocols()));
+            }
+            if (this.ssl.getCiphers() != null) {
+                builder.setSocketOption(Options.SSL_ENABLED_CIPHER_SUITES, Sequence.of(this.ssl.getCiphers()));
+            }
+        } catch (KeyManagementException | NoSuchAlgorithmException ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private String getListenAddress() {
+        if (this.address == null) {
+            return Address.APR_ANYADDR;
+        }
+        return this.address.getHostAddress();
+    }
+
+    private SslClientAuthMode getSslClientAuthMode(Ssl ssl) {
+        if (ssl.getClientAuth() == Ssl.ClientAuth.NEED) {
+            return SslClientAuthMode.REQUIRED;
+        }
+        if (ssl.getClientAuth() == Ssl.ClientAuth.WANT) {
+            return SslClientAuthMode.REQUESTED;
+        }
+        return SslClientAuthMode.NOT_REQUESTED;
+    }
+
+    private KeyManager[] getKeyManagers(Ssl ssl, SslStoreProvider sslStoreProvider) throws NoSuchAlgorithmException, UnrecoverableKeyException, KeyStoreException {
+        try {
+            KeyStore keyStore = getKeyStore(ssl, sslStoreProvider);
+            SslConfigurationValidator.validateKeyAlias(keyStore, ssl.getKeyAlias());
+            KeyManagerFactory keyManagerFactory = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+            char[] keyPassword = ssl.getKeyPassword() != null ? ssl.getKeyPassword().toCharArray() : null;
+            if (keyPassword == null && ssl.getKeyStorePassword() != null) {
+                keyPassword = ssl.getKeyStorePassword().toCharArray();
+            }
+            keyManagerFactory.init(keyStore, keyPassword);
+            if (ssl.getKeyAlias() != null) {
+                return getConfigurableAliasKeyManagers(ssl, keyManagerFactory.getKeyManagers());
+            }
+            return keyManagerFactory.getKeyManagers();
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private KeyManager[] getConfigurableAliasKeyManagers(Ssl ssl, KeyManager[] keyManagers) {
+        for (int i = 0; i < keyManagers.length; i++) {
+            if (keyManagers[i] instanceof X509ExtendedKeyManager) {
+                keyManagers[i] = new ConfigurableAliasKeyManager((X509ExtendedKeyManager) keyManagers[i], ssl.getKeyAlias());
+            }
+        }
+        return keyManagers;
+    }
+
+    private KeyStore getKeyStore(Ssl ssl, SslStoreProvider sslStoreProvider) throws Exception {
+        if (sslStoreProvider != null) {
+            return sslStoreProvider.getKeyStore();
+        }
+        return loadKeyStore(ssl.getKeyStoreType(), ssl.getKeyStoreProvider(), ssl.getKeyStore(), ssl.getKeyStorePassword());
+    }
+
+    private TrustManager[] getTrustManagers(Ssl ssl, SslStoreProvider sslStoreProvider) throws NoSuchAlgorithmException, KeyStoreException {
+        try {
+            KeyStore store = getTrustStore(ssl, sslStoreProvider);
+            TrustManagerFactory trustManagerFactory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm());
+            trustManagerFactory.init(store);
+            return trustManagerFactory.getTrustManagers();
+        } catch (Exception ex) {
+            throw new IllegalStateException(ex);
+        }
+    }
+
+    private KeyStore getTrustStore(Ssl ssl, SslStoreProvider sslStoreProvider) throws Exception {
+        if (sslStoreProvider != null) {
+            return sslStoreProvider.getTrustStore();
+        }
+        return loadTrustStore(ssl.getTrustStoreType(), ssl.getTrustStoreProvider(), ssl.getTrustStore(), ssl.getTrustStorePassword());
+    }
+
+    private KeyStore loadKeyStore(String type, String provider, String resource, String password) throws Exception {
+        return loadStore(type, provider, resource, password);
+    }
+
+    private KeyStore loadTrustStore(String type, String provider, String resource, String password) throws Exception {
+        if (resource == null) {
+            return null;
+        }
+        return loadStore(type, provider, resource, password);
+    }
+
+    /* JADX WARN: Failed to apply debug info
+    java.lang.NullPointerException
+     */
+    /* JADX WARN: Failed to calculate best type for var: r12v0 ??
+    java.lang.NullPointerException
+     */
+    /* JADX WARN: Failed to calculate best type for var: r13v0 ??
+    java.lang.NullPointerException
+     */
+    /* JADX WARN: Multi-variable type inference failed. Error: java.lang.NullPointerException: Cannot invoke "jadx.core.dex.instructions.args.RegisterArg.getSVar()" because the return value of "jadx.core.dex.nodes.InsnNode.getResult()" is null
+    	at jadx.core.dex.visitors.typeinference.AbstractTypeConstraint.collectRelatedVars(AbstractTypeConstraint.java:31)
+    	at jadx.core.dex.visitors.typeinference.AbstractTypeConstraint.<init>(AbstractTypeConstraint.java:19)
+    	at jadx.core.dex.visitors.typeinference.TypeSearch$1.<init>(TypeSearch.java:376)
+    	at jadx.core.dex.visitors.typeinference.TypeSearch.makeMoveConstraint(TypeSearch.java:376)
+    	at jadx.core.dex.visitors.typeinference.TypeSearch.makeConstraint(TypeSearch.java:361)
+    	at jadx.core.dex.visitors.typeinference.TypeSearch.collectConstraints(TypeSearch.java:341)
+    	at java.base/java.util.ArrayList.forEach(Unknown Source)
+    	at jadx.core.dex.visitors.typeinference.TypeSearch.run(TypeSearch.java:60)
+    	at jadx.core.dex.visitors.typeinference.FixTypesVisitor.runMultiVariableSearch(FixTypesVisitor.java:116)
+    	at jadx.core.dex.visitors.typeinference.FixTypesVisitor.visit(FixTypesVisitor.java:91)
+     */
+    /* JADX WARN: Not initialized variable reg: 12, insn: 0x0073: MOVE (r0 I:??[int, float, boolean, short, byte, char, OBJECT, ARRAY]) = (r12 I:??[int, float, boolean, short, byte, char, OBJECT, ARRAY] A[D('stream' java.io.InputStream)]) A[TRY_LEAVE], block:B:28:0x0073 */
+    /* JADX WARN: Not initialized variable reg: 13, insn: 0x0078: MOVE (r0 I:??[int, float, boolean, short, byte, char, OBJECT, ARRAY]) = (r13 I:??[int, float, boolean, short, byte, char, OBJECT, ARRAY]), block:B:30:0x0078 */
+    /* JADX WARN: Type inference failed for: r12v0, names: [stream], types: [java.io.InputStream] */
+    /* JADX WARN: Type inference failed for: r13v0, types: [java.lang.Throwable] */
+    private KeyStore loadStore(String type, String provider, String resource, String password) throws Exception {
+        String type2 = type != null ? type : SSL.DEFAULT_KEYSTORE_TYPE;
+        KeyStore store = provider != null ? KeyStore.getInstance(type2, provider) : KeyStore.getInstance(type2);
+        try {
+            try {
+                InputStream inputStreamOpenStream = ResourceUtils.getURL(resource).openStream();
+                Throwable th = null;
+                store.load(inputStreamOpenStream, password != null ? password.toCharArray() : null);
+                if (inputStreamOpenStream != null) {
+                    if (0 != 0) {
+                        try {
+                            inputStreamOpenStream.close();
+                        } catch (Throwable th2) {
+                            th.addSuppressed(th2);
+                        }
+                    } else {
+                        inputStreamOpenStream.close();
+                    }
+                }
+                return store;
+            } finally {
+            }
+        } catch (Exception ex) {
+            throw new WebServerException("Could not load key store '" + resource + OperatorName.SHOW_TEXT_LINE, ex);
+        }
+    }
+
+    /* loaded from: DocToolkit-0.0.1-SNAPSHOT.jar:BOOT-INF/lib/spring-boot-2.6.13.jar:org/springframework/boot/web/embedded/undertow/SslBuilderCustomizer$ConfigurableAliasKeyManager.class */
+    private static class ConfigurableAliasKeyManager extends X509ExtendedKeyManager {
+        private final X509ExtendedKeyManager keyManager;
+        private final String alias;
+
+        ConfigurableAliasKeyManager(X509ExtendedKeyManager keyManager, String alias) {
+            this.keyManager = keyManager;
+            this.alias = alias;
+        }
+
+        @Override // javax.net.ssl.X509ExtendedKeyManager
+        public String chooseEngineClientAlias(String[] strings, Principal[] principals, SSLEngine sslEngine) {
+            return this.keyManager.chooseEngineClientAlias(strings, principals, sslEngine);
+        }
+
+        @Override // javax.net.ssl.X509ExtendedKeyManager
+        public String chooseEngineServerAlias(String s, Principal[] principals, SSLEngine sslEngine) {
+            if (this.alias == null) {
+                return this.keyManager.chooseEngineServerAlias(s, principals, sslEngine);
+            }
+            return this.alias;
+        }
+
+        @Override // javax.net.ssl.X509KeyManager
+        public String chooseClientAlias(String[] keyType, Principal[] issuers, Socket socket) {
+            return this.keyManager.chooseClientAlias(keyType, issuers, socket);
+        }
+
+        @Override // javax.net.ssl.X509KeyManager
+        public String chooseServerAlias(String keyType, Principal[] issuers, Socket socket) {
+            return this.keyManager.chooseServerAlias(keyType, issuers, socket);
+        }
+
+        @Override // javax.net.ssl.X509KeyManager
+        public X509Certificate[] getCertificateChain(String alias) {
+            return this.keyManager.getCertificateChain(alias);
+        }
+
+        @Override // javax.net.ssl.X509KeyManager
+        public String[] getClientAliases(String keyType, Principal[] issuers) {
+            return this.keyManager.getClientAliases(keyType, issuers);
+        }
+
+        @Override // javax.net.ssl.X509KeyManager
+        public PrivateKey getPrivateKey(String alias) {
+            return this.keyManager.getPrivateKey(alias);
+        }
+
+        @Override // javax.net.ssl.X509KeyManager
+        public String[] getServerAliases(String keyType, Principal[] issuers) {
+            return this.keyManager.getServerAliases(keyType, issuers);
+        }
+    }
+}
